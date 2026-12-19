@@ -1,0 +1,17 @@
+{
+  "id": "exact-xanhsm-nav",
+  "name": "EXACT - Dẫn Đường Xanh SM",
+  "short_name": "EXACT Nav",
+  "description": "Dẫn đường xe máy cho tài xế Xanh SM / Be / Grab trên TP.HCM mở rộng và giáp ranh: giọng đọc tiếng Việt nữ, cảnh báo camera, đèn đỏ, đường 1 chiều, giới hạn tốc độ, trạm sạc, báo cáo cộng đồng.",
+  "lang": "vi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1220",
+  "theme_color": "#0F9D58",
+  "icons": [
+    { "src": "./icons/exact-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icons/exact-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

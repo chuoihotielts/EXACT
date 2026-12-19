@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>EXACT — Dẫn Đường Xanh SM TP.HCM</title>
+
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="EXACT Nav" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="theme-color" content="#0F9D58" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/exact-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/exact-192.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="./icons/exact-512.png" />
+  <link rel="manifest" href="./manifest.json" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="appRoot" class="app-shell">
+    <main class="map-stage" aria-label="Bản đồ dẫn đường TP.HCM">
+      <div id="map" class="map-canvas"></div>
+      <div id="mapFallbackBanner" class="map-fallback hidden" role="status"></div>
+    </main>
+
+    <!-- HUD Hướng rẽ trên cùng -->
+    <header class="top-hud" aria-label="Thông tin hướng rẽ hiện tại">
+      <div id="maneuverBox" class="maneuver-box">
+        <div id="turnIconWrap" class="turn-icon" aria-hidden="true"></div>
+        <div class="maneuver-text">
+          <div class="maneuver-top-row">
+            <span id="turnDistText" class="turn-dist">-- m</span>
+            <span id="routeEngineBadge" class="engine-badge">TP.HCM</span>
+          </div>
+          <div id="turnStreetText" class="turn-street">Sẵn sàng nhận cuốc Xanh SM</div>
+          <div id="currentStreetText" class="current-street">TP. Hồ Chí Minh • Chờ điểm đến</div>
+          <div id="hudStatsLine" class="hud-stats-line hidden" aria-label="Thống kê cuốc xe"></div>
+        </div>
+      </div>
+
+      <div class="status-strip" aria-label="Trạng thái kết nối">
+        <span id="gpsBadge" class="status-pill is-idle" title="Trạng thái định vị">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="gpsBadgeText">Chờ định vị</span>
+        </span>
+        <span id="onewayBadge" class="status-pill is-oneway hidden" title="Đang ở trên đoạn đường 1 chiều">
+          ↑ 1 CHIỀU
+        </span>
+        <span id="wsBadge" class="status-pill is-off" title="Kết nối WebSocket tới ESP32 / Simulator">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="wsBadgeText">WS: Ngắt</span>
+        </span>
+        <a href="./sim.html" target="_blank" rel="noopener" class="status-pill sim-link" title="Mở màn hình giả lập ESP32 2.8 inch">
+          ESP32 ↗
+        </a>
+      </div>
+    </header>
+
+    <aside id="iosInstallBanner" class="ios-install-banner hidden" role="status">
+      <div class="ios-install-copy">
+        <strong>Cài EXACT thành App trên iPhone</strong>
+        <span>Trên Safari: bấm <b>Chia sẻ (⎋)</b> → <b>Thêm vào MH chính</b> để mở toàn màn hình như app thật.</span>
+      </div>
+      <button id="btnDismissIosBanner" type="button" class="btn-mini-close" aria-label="Đóng hướng dẫn">✕</button>
+    </aside>
+
+    <section id="alertBanner" class="alert-banner hidden" role="alert" aria-live="assertive">
+      <div class="alert-badge" id="alertKindIcon">CAM</div>
+      <div class="alert-copy">
+        <strong id="alertTitle">CAM PHẠT NGUỘI</strong>
+        <span id="alertSub">Phía trước 120 m • Giới hạn 50 km/h</span>
+      </div>
+      <div class="alert-dist-pill" id="alertDistPill">120m</div>
+    </section>
+
+    <div id="toastMsg" class="toast-msg hidden" role="status" aria-live="polite"></div>
+
+    <aside class="speed-cluster" aria-label="Tốc độ xe hiện tại">
+      <div class="speed-card">
+        <span id="speedValue" class="speed-num">0</span>
+        <span class="speed-unit">km/h</span>
+      </div>
+      <div id="limitSign" class="limit-sign" title="Giới hạn tốc độ hiện tại">
+        <span id="limitValue">50</span>
+      </div>
+      <div id="nextLimitWrap" class="next-limit-wrap hidden" title="Giới hạn tốc độ sắp tới phía trước">
+        <div class="limit-sign is-next">
+          <span id="nextLimitValue">40</span>
+        </div>
+        <span id="nextLimitDist" class="next-limit-dist">300m</span>
+      </div>
+    </aside>
+
+    <!-- Thanh công cụ nhanh bên phải -->
+    <nav class="quick-rail" aria-label="Thao tác nhanh trên đường">
+      <button id="btnRecenter" type="button" class="rail-btn is-following" aria-label="Định vị lại vị trí của tôi" title="Định vị lại vị trí của tôi">
+        ⌖
+      </button>
+      <button id="btnHeadingUp" type="button" class="rail-btn" aria-label="Xoay bản đồ theo hướng xe" title="Xoay bản đồ theo hướng xe chạy">
+        ⇧
+      </button>
+      <button id="btnLayers" type="button" class="rail-btn" aria-label="Bật tắt các lớp bản đồ" title="Lớp bản đồ">
+        ☰
+      </button>
+      <button id="btnReport" type="button" class="rail-btn rail-accent" aria-label="Báo cáo nhanh tại vị trí hiện tại" title="Báo cáo nhanh 1 chạm">
+        +⎋
+      </button>
+      <button id="btnToggleOneway" type="button" class="rail-btn rail-active" aria-label="Bật hoặc tắt hiển thị đường 1 chiều" title="Hiện/ẩn lớp đường 1 chiều">
+        1C
+      </button>
+      <button id="btnTheme" type="button" class="rail-btn" aria-label="Đổi giao diện Ngày hoặc Đêm" title="Đổi chế độ Ngày/Đêm">
+        ☀
+      </button>
+      <button id="btnMute" type="button" class="rail-btn" aria-label="Bật hoặc tắt âm thanh cảnh báo" title="Âm thanh cảnh báo">
+        🔊
+      </button>
+      <button id="btnAddCam" type="button" class="rail-btn rail-accent" aria-label="Đánh dấu camera phạt nguội tại vị trí hiện tại" title="Gắn nhanh điểm Camera mới">
+        +Cam
+      </button>
+      <button id="btnOpenSettings" type="button" class="rail-btn" aria-label="Mở cài đặt kết nối và API" title="Cài đặt EXACT">
+        ⚙
+      </button>
+    </nav>
+
+    <!-- Bảng lớp bản đồ -->
+    <section id="layerPanel" class="layer-panel hidden" aria-label="Lớp bản đồ">
+      <div class="layer-panel-head">
+        <strong>Lớp bản đồ</strong>
+        <button id="btnCloseLayers" type="button" class="btn-mini-close" aria-label="Đóng bảng lớp">✕</button>
+      </div>
+      <label class="toggle-row"><input id="lyrCam" type="checkbox" checked /><span>📷 Camera phạt nguội / bắn tốc</span></label>
+      <label class="toggle-row"><input id="lyrRed" type="checkbox" checked /><span>🚦 Camera vượt đèn đỏ</span></label>
+      <label class="toggle-row"><input id="lyrOneway" type="checkbox" checked /><span>⬆ Đường 1 chiều</span></label>
+      <label class="toggle-row"><input id="lyrStations" type="checkbox" /><span>🔋 Trạm sạc xe điện (OSM)</span></label>
+      <label class="toggle-row"><input id="lyrHotspots" type="checkbox" /><span>⭐ Điểm nóng đón/trả khách</span></label>
+      <label class="toggle-row"><input id="lyrReports" type="checkbox" checked /><span>⎋ Báo cáo cộng đồng</span></label>
+      <p class="field-hint">Trạm sạc & camera OSM tải trực tiếp từ OpenStreetMap khi có mạng, có cache offline.</p>
+    </section>
+
+    <!-- Bảng điều khiển dưới cùng -->
+    <section id="bottomSheet" class="bottom-sheet" aria-label="Tìm điểm đến và điều khiển tuyến">
+      <div class="sheet-handle-row">
+        <button id="btnToggleSheet" type="button" class="sheet-handle-btn" aria-expanded="true" aria-controls="sheetBody">
+          <span class="handle-bar" aria-hidden="true"></span>
+          <span id="sheetSummaryMini" class="sheet-mini-summary">Chọn điểm đến Xanh SM TP.HCM</span>
+        </button>
+      </div>
+
+      <div id="sheetBody" class="sheet-body">
+        <div class="origin-bar">
+          <span id="originText" class="origin-text">📍 Điểm đi: Chợ Bến Thành (chưa định vị)</span>
+          <button id="btnLocateNow" type="button" class="btn-link-locate">Cho phép GPS</button>
+        </div>
+
+        <div class="search-wrap">
+          <div id="destSuggestions" class="suggestions-list hidden" role="listbox" aria-label="Gợi ý địa chỉ"></div>
+          <form id="routeForm" class="search-row">
+            <label for="destInput" class="sr-only">Địa chỉ, tọa độ hoặc link Google Maps</label>
+            <input
+              id="destInput"
+              type="text"
+              class="dest-input"
+              placeholder="Bạn muốn đi đâu? Nhập địa chỉ, tên đường..."
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="search"
+            />
+            <button id="btnClearDest" type="button" class="btn-clear-input hidden" aria-label="Xóa địa chỉ">✕</button>
+            <button id="btnPaste" type="button" class="btn btn-secondary" title="Dán địa chỉ hoặc link Google Maps từ bộ nhớ tạm">
+              Dán
+            </button>
+            <button id="btnFindRoute" type="submit" class="btn btn-primary">
+              Tìm
+            </button>
+          </form>
+        </div>
+
+        <div class="hotspot-group-tabs" id="hotspotGroupTabs" role="tablist" aria-label="Nhóm điểm nóng"></div>
+        <div id="hotspotChips" class="hotspot-chips" role="list" aria-label="Điểm nóng Xanh SM TP.HCM"></div>
+        <div id="favChips" class="hotspot-chips fav-chips hidden" role="list" aria-label="Địa điểm yêu thích"></div>
+
+        <div id="routeSummaryRow" class="route-summary hidden">
+          <div>
+            <strong id="routeDestName">--</strong>
+            <div id="routeMetrics" class="route-metrics">-- km • ~-- phút</div>
+          </div>
+          <div class="eta-box">
+            <span id="etaBig">--</span>
+            <small>phút</small>
+          </div>
+        </div>
+        <div id="routeWarningRow" class="route-warning hidden"></div>
+        <div class="route-extra-row hidden" id="routeExtraRow">
+          <button id="btnSaveFavorite" type="button" class="btn btn-secondary btn-small">★ Lưu</button>
+          <button id="btnOpenGoogle" type="button" class="btn btn-secondary btn-small">Google Maps</button>
+          <button id="btnOpenApple" type="button" class="btn btn-secondary btn-small">Apple Maps</button>
+          <button id="btnOpenWaze" type="button" class="btn btn-secondary btn-small">Waze</button>
+        </div>
+
+        <div class="drive-controls">
+          <button id="btnStartGps" type="button" class="btn btn-emerald">
+            ▶ Dẫn đường
+          </button>
+          <button id="btnStartSim" type="button" class="btn btn-cyan">
+            Chạy thử (Sim)
+          </button>
+          <button id="btnStopNav" type="button" class="btn btn-danger hidden">
+            Dừng
+          </button>
+        </div>
+
+        <div id="tripStatsRow" class="trip-stats-row hidden" aria-label="Thống kê cuốc xe">
+          <div><span id="tripDist">0</span><small>km</small></div>
+          <div><span id="tripTime">0</span><small>phút</small></div>
+          <div><span id="tripAvg">0</span><small>km/h TB</small></div>
+          <div><span id="tripMax">0</span><small>km/h max</small></div>
+          <div><span id="tripOverspeed">0</span><small>lần vượt tốc</small></div>
+        </div>
+
+        <div class="sim-speed-row">
+          <label for="simSpeedRange">Tốc độ Sim: <strong id="simSpeedLabel">48 km/h</strong></label>
+          <input id="simSpeedRange" type="range" min="25" max="80" step="1" value="48" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Nút kết thúc lớn khi đang chạy xe -->
+    <div id="hudBottomBar" class="hud-bottom-bar hidden">
+      <button id="btnStopHud" type="button" class="btn btn-danger btn-hud-stop">⏹ Kết thúc</button>
+    </div>
+
+    <!-- Báo cáo nhanh 1 chạm -->
+    <dialog id="reportDialog" class="loc-dialog" aria-labelledby="reportTitle">
+      <div class="loc-dialog-body">
+        <h2 id="reportTitle">Báo cáo nhanh tại đây</h2>
+        <p id="reportPosText" class="field-hint">Đang lấy vị trí GPS...</p>
+        <div class="report-grid">
+          <button type="button" class="report-btn" data-report="camera">📷 Camera</button>
+          <button type="button" class="report-btn" data-report="redlight">🚦 Đèn đỏ</button>
+          <button type="button" class="report-btn" data-report="oneway">⬆ Đường 1 chiều</button>
+          <button type="button" class="report-btn" data-report="flood">🌊 Ngập nước</button>
+          <button type="button" class="report-btn" data-report="jam">🚧 Kẹt xe</button>
+          <button type="button" class="report-btn" data-report="checkpoint">👮 Chốt kiểm tra</button>
+        </div>
+        <div class="loc-actions">
+          <button id="btnCloseReport" type="button" class="btn btn-secondary">Đóng</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Lưu địa điểm yêu thích -->
+    <dialog id="favDialog" class="loc-dialog" aria-labelledby="favTitle">
+      <div class="loc-dialog-body">
+        <h2 id="favTitle">Lưu địa điểm yêu thích</h2>
+        <div class="field-group">
+          <label for="favNameInput">Tên gợi nhớ</label>
+          <input id="favNameInput" type="text" class="fav-input" placeholder="VD: Nhà, Bãi xe, Trạm sạc quen..." />
+          <div class="fav-quick-row">
+            <button type="button" class="chip-btn fav-quick" data-fav-name="Nhà">Nhà</button>
+            <button type="button" class="chip-btn fav-quick" data-fav-name="Bãi xe">Bãi xe</button>
+            <button type="button" class="chip-btn fav-quick" data-fav-name="Trạm sạc quen">Trạm sạc quen</button>
+            <button type="button" class="chip-btn fav-quick" data-fav-name="Điểm đón quen">Điểm đón quen</button>
+          </div>
+        </div>
+        <div class="loc-actions">
+          <button id="btnConfirmFavorite" type="button" class="btn btn-emerald">Lưu địa điểm</button>
+          <button id="btnCloseFavorite" type="button" class="btn btn-secondary">Hủy</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Web Configurator -->
+    <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
+      <div class="dialog-header">
+        <h2 id="settingsTitle">Web Configurator EXACT &amp; ESP32</h2>
+        <button id="btnCloseSettings" type="button" class="btn-icon-close" aria-label="Đóng cài đặt">✕</button>
+      </div>
+
+      <div class="dialog-tabs" role="tablist" aria-label="Danh mục cấu hình">
+        <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="tabConn">Kết nối &amp; Tuyến</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tabEsp">Giọng đọc &amp; ESP32</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tabLog">Nhật ký &amp; Dữ liệu</button>
+      </div>
+
+      <div class="dialog-body">
+        <div id="tabConn" class="tab-pane is-active" role="tabpanel">
+          <div class="field-group">
+            <label for="wsUrlInput">Địa chỉ WebSocket (PC Simulator / ESP32-S3)</label>
+            <div class="inline-field">
+              <input id="wsUrlInput" type="text" placeholder="ws://192.168.1.37:8765" />
+              <button id="btnWsConnect" type="button" class="btn btn-primary">Kết nối</button>
+            </div>
+            <p id="lanPairingHint" class="field-hint">Đang lấy địa chỉ IP mạng LAN...</p>
+          </div>
+
+          <div class="field-group">
+            <label for="vietmapKeyInput">VietMap Routing API v4 Key (ưu tiên xe máy)</label>
+            <input id="vietmapKeyInput" type="password" placeholder="Để trống nếu dùng OSRM" />
+          </div>
+
+          <div class="field-group">
+            <label for="customOsrmUrlInput">Máy chủ OSRM Xe máy riêng (tùy chọn)</label>
+            <input id="customOsrmUrlInput" type="text" placeholder="https://route.domain.com (timeout 4s)" />
+            <input id="customOsrmKeyInput" type="password" placeholder="Header X-Route-Key (nếu có)" />
+          </div>
+
+          <div class="field-group">
+            <label for="themeModeSelect">Giao diện Ngày / Đêm (SunTimes)</label>
+            <select id="themeModeSelect" class="select-input">
+              <option value="auto">Tự động theo Mặt trời TP.HCM</option>
+              <option value="dark">Ban đêm (Tối dịu mắt)</option>
+              <option value="day">Ban ngày (Tương phản cao ngoài nắng)</option>
+            </select>
+            <p id="solarHint" class="field-hint">Đang tính giờ mặt trời mọc/lặn...</p>
+          </div>
+
+          <label class="toggle-row">
+            <input id="chkAutoZoom" type="checkbox" checked />
+            <span>Auto-Zoom theo tốc độ (z15–17, tạm dừng 30s khi tự zoom)</span>
+          </label>
+
+          <div class="field-group">
+            <label>Đóng gói tuyến nhị phân RTE1 (tương thích NavESP)</label>
+            <div class="action-row">
+              <button id="btnPushRte1" type="button" class="btn btn-cyan">Đẩy RTE1 → ESP32</button>
+              <button id="btnDownloadRte1" type="button" class="btn btn-secondary">Tải route.bin</button>
+            </div>
+            <p id="rte1StatusHint" class="field-hint">Chưa có tuyến RTE1.</p>
+          </div>
+        </div>
+
+        <div id="tabEsp" class="tab-pane" role="tabpanel">
+          <div class="field-group">
+            <label for="voiceSelect">Giọng đọc tiếng Việt (tự ưu tiên giọng nữ)</label>
+            <select id="voiceSelect" class="select-input"></select>
+            <p id="voiceHint" class="field-hint">Đang quét giọng đọc trên máy...</p>
+            <div class="action-row">
+              <button id="btnVoiceTest" type="button" class="btn btn-primary">🔊 Nghe thử giọng</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="voiceRateRange">Tốc độ đọc: <strong id="voiceRateLabel">0.95x</strong></label>
+            <input id="voiceRateRange" type="range" min="0.7" max="1.2" step="0.05" value="0.95" />
+          </div>
+
+          <div class="field-group">
+            <label for="voicePitchRange">Cao độ giọng: <strong id="voicePitchLabel">1.02</strong></label>
+            <input id="voicePitchRange" type="range" min="0.7" max="1.4" step="0.02" value="1.02" />
+          </div>
+
+          <div class="field-group">
+            <label for="espBoardSelect">Phần cứng đích (HAL board_config.h)</label>
+            <select id="espBoardSelect" class="select-input">
+              <option value="es3c28p_map">ES3C28P 2.8" (320×240) — Bản đồ 16 màu</option>
+              <option value="es3c28p_waze">ES3C28P 2.8" (320×240) — Waze Mod Compact HUD</option>
+              <option value="esp32c3_147">ESP32-C3 1.47" (320×172) — Siêu gọn Waze HUD</option>
+              <option value="waveshare_round">Waveshare Round AMOLED (240×240) — Mặt tròn</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="espRotationSelect">Xoay màn hình &amp; Ngưỡng Lệch tuyến</label>
+            <div class="inline-field">
+              <select id="espRotationSelect" class="select-input">
+                <option value="0">Xoay 0° (Chuẩn)</option>
+                <option value="180">Xoay 180° (Lộn ngược ghi-đông)</option>
+              </select>
+              <select id="offRouteSelect" class="select-input">
+                <option value="40">Lệch tuyến: 40 m (Chuẩn)</option>
+                <option value="25">Lệch tuyến: 25 m (Hẻm / Song hành)</option>
+              </select>
+            </div>
+            <p class="field-hint">Độ sáng PWM đèn nền luôn khóa 100% để tránh nhiễu RF làm rớt vệ tinh GPS.</p>
+          </div>
+
+          <div class="toggle-grid">
+            <label class="toggle-row">
+              <input id="chkWakeLock" type="checkbox" checked />
+              <span>Giữ sáng màn hình iPhone (Wake Lock API)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="chkBeep" type="checkbox" checked />
+              <span>Còi Beep khi camera &lt; 150 m / quá tốc độ</span>
+            </label>
+            <label class="toggle-row">
+              <input id="chkVoice" type="checkbox" checked />
+              <span>Đọc giọng nói tiếng Việt (rẽ &amp; phạt nguội)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="chkReadStreets" type="checkbox" checked />
+              <span>Đọc tên đường khi rẽ ("...vào đường Phạm Văn Đồng")</span>
+            </label>
+            <label class="toggle-row">
+              <input id="chkAsciiWs" type="checkbox" checked />
+              <span>Gửi tên đường không dấu xuống màn hình ESP32</span>
+            </label>
+          </div>
+
+          <button id="btnApplyEspConfig" type="button" class="btn btn-primary">
+            Áp dụng cấu hình → ESP32 / Simulator
+          </button>
+        </div>
+
+        <div id="tabLog" class="tab-pane" role="tabpanel">
+          <div class="field-group">
+            <label>Nhật ký hành trình (Trip Log CSV)</label>
+            <p id="tripLogHint" class="field-hint">Đã ghi: 0 điểm tọa độ trong phiên này.</p>
+            <div class="action-row">
+              <button id="btnExportCsv" type="button" class="btn btn-primary">Xuất Log (.csv)</button>
+              <button id="btnClearCsv" type="button" class="btn btn-secondary">Xóa Log</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>Báo cáo cộng đồng lưu trên máy (<span id="reportCount">0</span> điểm)</label>
+            <div class="action-row">
+              <button id="btnExportReports" type="button" class="btn btn-primary">Xuất file JSON</button>
+              <button id="btnImportReports" type="button" class="btn btn-secondary">Nhập file JSON</button>
+              <input id="reportImportFile" type="file" accept=".json,application/json" class="hidden" />
+              <button id="btnClearReports" type="button" class="btn btn-secondary">Xóa báo cáo</button>
+            </div>
+            <p class="field-hint">Xuất JSON rồi gửi cho anh em qua Zalo để nhập lại trên máy khác.</p>
+          </div>
+
+          <div class="field-group">
+            <label>Địa điểm yêu thích (<span id="favCount">0</span> điểm)</label>
+            <div class="action-row">
+              <button id="btnClearFavorites" type="button" class="btn btn-secondary">Xóa hết yêu thích</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>Kiểm thử nhanh &amp; Dữ liệu Camera TP.HCM</label>
+            <div class="action-row">
+              <button id="btnForceAlertTest" type="button" class="btn btn-secondary">
+                Test Camera [C]: TẮT
+              </button>
+              <button id="btnTestOffRoute" type="button" class="btn btn-secondary">
+                Test Lệch tuyến [O]
+              </button>
+              <button id="btnTestWrongWay" type="button" class="btn btn-secondary">
+                Test 1 chiều [W]
+              </button>
+              <button id="btnShowIosGuide" type="button" class="btn btn-secondary">
+                Hướng dẫn cài iPhone
+              </button>
+              <button id="btnClearCustomCams" type="button" class="btn btn-secondary">
+                Xóa Cam tự gắn (<span id="customCamCount">0</span>)
+              </button>
+            </div>
+            <p class="field-hint">Camera mẫu trong app là dữ liệu tham khảo cộng đồng (vị trí gần đúng). Camera có nhãn "OSM" lấy trực tiếp từ OpenStreetMap.</p>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="locPermDialog" class="loc-dialog" aria-labelledby="locPermTitle">
+      <div class="loc-dialog-body">
+        <div class="loc-icon" aria-hidden="true">📍</div>
+        <h2 id="locPermTitle">Cho phép truy cập vị trí</h2>
+        <p id="locPermDesc">
+          EXACT cần quyền GPS để <strong>định vị bạn đang ở đâu</strong>, gợi ý địa chỉ gần nhất,
+          tìm đường chính xác từ chỗ bạn đứng, hiển thị <strong>giới hạn tốc độ</strong> và
+          <strong>cảnh báo ngược chiều đường 1 chiều</strong>.
+        </p>
+        <p id="locPermWarning" class="loc-warning hidden"></p>
+        <div class="loc-actions">
+          <button id="btnAllowLocation" type="button" class="btn btn-emerald">
+            Cho phép &amp; Theo dõi vị trí
+          </button>
+          <button id="btnSkipLocation" type="button" class="btn btn-secondary">
+            Để sau
+          </button>
+        </div>
+      </div>
+    </dialog>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
